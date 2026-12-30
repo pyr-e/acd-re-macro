@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local macro settings (contains private server link & Discord webhook URL)
+settings.json

@@ -37,6 +37,7 @@ DWMWA_EXTENDED_FRAME_BOUNDS = 9
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 VK_F11 = 0x7A
+VK_LBUTTON = 0x01
 KEYEVENTF_KEYUP = 0x0002
 
 WS_CAPTION = 0x00C00000
@@ -74,6 +75,14 @@ class WindowInfo:
     client_y: int = 0
     client_width: int = 0
     client_height: int = 0
+
+
+def is_left_mouse_down() -> bool:
+    """Return True if the physical/logical left mouse button is currently held."""
+    try:
+        return bool(user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000)
+    except Exception:
+        return False
 
 
 def _get_window_text(hwnd: int) -> str:
@@ -157,6 +166,12 @@ def detect_window_state(hwnd: int) -> str:
     if user32.IsZoomed(hwnd):
         return WindowState.MAXIMIZED.value
 
+    style = user32.GetWindowLongW(hwnd, GWL_STYLE)
+    has_caption = bool(style & WS_CAPTION)
+    if not has_caption:
+        # Borderless/true fullscreen Roblox windows have no title bar (WS_CAPTION)
+        return WindowState.FULLSCREEN.value
+
     mon = _get_monitor_rect(hwnd)
     win = _get_window_rect_raw(hwnd)
     if mon is not None:
@@ -167,21 +182,38 @@ def detect_window_state(hwnd: int) -> str:
             and win.right >= mon.right - tol
             and win.bottom >= mon.bottom - tol
         )
-        style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-        borderless = (style & (WS_CAPTION | WS_THICKFRAME)) == 0
-        if covers_monitor and (borderless or not user32.IsZoomed(hwnd)):
+        if covers_monitor:
             return WindowState.FULLSCREEN.value
 
     return WindowState.FLOATING.value
 
 
+def _focus_window(hwnd: int) -> None:
+    """Reliably bring a window to the foreground on Windows (even from a topmost GUI)."""
+    fg_hwnd = user32.GetForegroundWindow()
+    if fg_hwnd == hwnd:
+        return
+    fg_tid = user32.GetWindowThreadProcessId(fg_hwnd, None) if fg_hwnd else 0
+    cur_tid = kernel32.GetCurrentThreadId()
+    attached = False
+    if fg_tid and fg_tid != cur_tid:
+        attached = bool(user32.AttachThreadInput(cur_tid, fg_tid, True))
+    try:
+        user32.BringWindowToTop(hwnd)
+        user32.SetForegroundWindow(hwnd)
+    finally:
+        if attached:
+            user32.AttachThreadInput(cur_tid, fg_tid, False)
+
+
 def _send_f11(hwnd: int) -> None:
-    """Bring the window to the foreground and tap F11 to toggle fullscreen off."""
-    user32.SetForegroundWindow(hwnd)
-    time.sleep(0.05)
-    user32.keybd_event(VK_F11, 0, 0, 0)
-    time.sleep(0.05)
-    user32.keybd_event(VK_F11, 0, KEYEVENTF_KEYUP, 0)
+    """Focus Roblox and send F11 with its real hardware scan code."""
+    _focus_window(hwnd)
+    time.sleep(0.08)
+    scan = user32.MapVirtualKeyW(VK_F11, 0)
+    user32.keybd_event(VK_F11, scan, 0, 0)
+    time.sleep(0.06)
+    user32.keybd_event(VK_F11, scan, KEYEVENTF_KEYUP, 0)
 
 
 def _compute_outer_rect_for_client(
@@ -204,26 +236,18 @@ def _compute_outer_rect_for_client(
     if not ok:
         return int(client_x), int(client_y), int(client_width), int(client_height)
 
-    # Calculate invisible DWM border offsets (e.g., ~7px left/right/bottom on Win10/11)
     win_rect = _get_window_rect_raw(hwnd)
     dwm_rect = _get_dwm_frame_bounds(hwnd)
     if dwm_rect is not None:
         invisible_left = max(0, dwm_rect.left - win_rect.left)
         invisible_top = max(0, dwm_rect.top - win_rect.top)
-        invisible_right = max(0, win_rect.right - dwm_rect.right)
-        invisible_bottom = max(0, win_rect.bottom - dwm_rect.bottom)
     else:
-        invisible_left = invisible_top = invisible_right = invisible_bottom = 0
+        invisible_left = invisible_top = 0
 
-    outer_w = (rect.right - rect.left)
-    outer_h = (rect.bottom - rect.top)
-    # Offset by client frame inset minus invisible DWM border so visible canvas sits at (client_x, client_y)
+    outer_w = rect.right - rect.left
+    outer_h = rect.bottom - rect.top
     outer_x = int(client_x) + rect.left - invisible_left
     outer_y = int(client_y) + rect.top - invisible_top
-
-    # Preserve outer dimensions if AdjustWindowRectEx already includes DWM frame metrics
-    # (corrected precisely in the post-move client verification pass below).
-    _ = (invisible_right, invisible_bottom)
     return outer_x, outer_y, outer_w, outer_h
 
 
@@ -267,7 +291,6 @@ def find_roblox_window() -> Optional[WindowInfo]:
         if is_roblox_proc or is_exact_title:
             is_minimized = bool(user32.IsIconic(hwnd))
             _, _, width, height = _get_window_rect(hwnd)
-            # Include minimized windows even though their rect is tiny (-32000, -32000)
             if is_minimized or (width > 100 and height > 100):
                 info = _build_window_info(hwnd, title)
                 if is_roblox_proc:
@@ -295,22 +318,27 @@ def resize_and_align_roblox(
     initial_state = detect_window_state(hwnd)
     actions: list[str] = []
 
-    # 1. Exit true fullscreen via F11
+    # 1. Exit true fullscreen via F11 and confirm Windows leaves fullscreen bounds
     if initial_state == WindowState.FULLSCREEN.value:
         actions.append("exited Fullscreen (F11)")
         _send_f11(hwnd)
-        deadline = time.monotonic() + 1.2
+        deadline = time.monotonic() + 1.4
         while time.monotonic() < deadline:
-            time.sleep(0.1)
+            time.sleep(0.08)
             if detect_window_state(hwnd) != WindowState.FULLSCREEN.value:
                 break
 
-    # 2. Restore if maximized or minimized
+    # 2. Restore if maximized or minimized and explicitly poll until cleared
     current_state = detect_window_state(hwnd)
     if current_state in (WindowState.MAXIMIZED.value, WindowState.MINIMIZED.value):
         actions.append(f"restored from {current_state}")
         user32.ShowWindow(hwnd, SW_RESTORE)
-        time.sleep(0.15)
+        deadline = time.monotonic() + 0.9
+        while time.monotonic() < deadline:
+            if not user32.IsZoomed(hwnd) and not user32.IsIconic(hwnd):
+                break
+            time.sleep(0.05)
+        time.sleep(0.06)
 
     # 3. Compute outer frame size for the exact inner client canvas using AdjustWindowRectEx + DWM bounds
     outer_x, outer_y, outer_w, outer_h = _compute_outer_rect_for_client(
