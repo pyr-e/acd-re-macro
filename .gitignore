@@ -224,3 +224,6 @@ __marimo__/
 
 # Local macro settings (contains private server link & Discord webhook URL)
 settings.json
+
+# Error logs
+logs/

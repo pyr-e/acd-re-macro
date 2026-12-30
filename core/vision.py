@@ -10,7 +10,7 @@ import cv2
 import mss
 import numpy as np
 
-from core.config import DEFAULT_MATCH_THRESHOLD
+from core.config import DEFAULT_MATCH_THRESHOLD, TEMPLATES_DIR
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,13 @@ class MatchResult:
     y: int
     width: int
     height: int
+
+
+def list_templates(templates_dir: Path = TEMPLATES_DIR) -> list[str]:
+    """Return sorted PNG template filenames available in templates/."""
+    if not templates_dir.exists():
+        return []
+    return sorted(p.name for p in templates_dir.glob("*.png"))
 
 
 def capture_region(x: int, y: int, width: int, height: int) -> np.ndarray:
@@ -49,20 +56,24 @@ def find_template(
     result = cv2.matchTemplate(screen_bgr, template, cv2.TM_CCOEFF_NORMED)
     _min_val, max_val, _min_loc, max_loc = cv2.minMaxLoc(result)
 
-    if max_val >= threshold:
-        return MatchResult(
-            found=True,
-            confidence=float(max_val),
-            x=int(max_loc[0]),
-            y=int(max_loc[1]),
-            width=int(tw),
-            height=int(th),
-        )
     return MatchResult(
-        found=False,
+        found=bool(max_val >= threshold),
         confidence=float(max_val),
         x=int(max_loc[0]),
         y=int(max_loc[1]),
         width=int(tw),
         height=int(th),
     )
+
+
+def detect_template_in_box(
+    template_path: str | Path,
+    box_x: int,
+    box_y: int,
+    box_w: int,
+    box_h: int,
+    threshold: float = DEFAULT_MATCH_THRESHOLD,
+) -> Optional[MatchResult]:
+    """Capture ONLY the Roblox canvas box and search for `template_path` inside it."""
+    frame_bgr = capture_region(box_x, box_y, box_w, box_h)
+    return find_template(frame_bgr, template_path, threshold=threshold)

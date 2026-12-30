@@ -1,0 +1,78 @@
+{
+  "destination": "Back to Spawn",
+  "canvas": [
+    1280,
+    720
+  ],
+  "steps": [
+    {
+      "delay": 1.275,
+      "action": "click",
+      "x": 1237,
+      "y": 676,
+      "button": "left"
+    },
+    {
+      "delay": 1.423,
+      "action": "click",
+      "x": 949,
+      "y": 282,
+      "button": "left"
+    },
+    {
+      "delay": 1.135,
+      "action": "click",
+      "x": 1053,
+      "y": 118,
+      "button": "left"
+    },
+    {
+      "delay": 0.354,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 8.322,
+      "action": "key_down",
+      "key": "a"
+    },
+    {
+      "delay": 2.79,
+      "action": "key_up",
+      "key": "a"
+    },
+    {
+      "delay": 0.038,
+      "action": "key_up",
+      "key": "w"
+    },
+    {
+      "delay": 1.043,
+      "action": "click",
+      "x": 787,
+      "y": 511,
+      "button": "left"
+    },
+    {
+      "delay": 1.275,
+      "action": "click",
+      "x": 1237,
+      "y": 676,
+      "button": "left"
+    },
+    {
+      "delay": 1.423,
+      "action": "click",
+      "x": 949,
+      "y": 282,
+      "button": "left"
+    },
+    {
+      "delay": 1.135,
+      "action": "click",
+      "x": 1053,
+      "y": 118,
+      "button": "left"
+    }
+  ]
+}

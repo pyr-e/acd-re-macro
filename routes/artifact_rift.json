@@ -1,0 +1,29 @@
+{
+  "destination": "Rift",
+  "canvas": [
+    1280,
+    720
+  ],
+  "steps": [
+    {
+      "delay": 0.292,
+      "action": "key_down",
+      "key": "d"
+    },
+    {
+      "delay": 6.335,
+      "action": "key_up",
+      "key": "d"
+    },
+    {
+      "delay": 0.483,
+      "action": "key_down",
+      "key": "s"
+    },
+    {
+      "delay": 0.641,
+      "action": "key_up",
+      "key": "s"
+    }
+  ]
+}

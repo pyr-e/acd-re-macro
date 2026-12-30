@@ -1,0 +1,49 @@
+{
+  "destination": "Raid",
+  "canvas": [
+    1280,
+    720
+  ],
+  "steps": [
+    {
+      "delay": 0.325,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 2.769,
+      "action": "key_up",
+      "key": "w"
+    },
+    {
+      "delay": 0.338,
+      "action": "key_down",
+      "key": "d"
+    },
+    {
+      "delay": 3.727,
+      "action": "key_up",
+      "key": "d"
+    },
+    {
+      "delay": 0.329,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 3.845,
+      "action": "key_down",
+      "key": "d"
+    },
+    {
+      "delay": 3.003,
+      "action": "key_up",
+      "key": "w"
+    },
+    {
+      "delay": 0.004,
+      "action": "key_up",
+      "key": "d"
+    }
+  ]
+}

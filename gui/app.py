@@ -1,4 +1,4 @@
-"""YouTube-style dark framing GUI for ACD:RE Macro v0.2.
+"""YouTube-style dark framing GUI for ACD:RE Macro v0.3.
 
 Features a unified always-on-top dark frame with a true 1280x720 physical-pixel
 transparent cutout for Roblox (clicks pass straight through; zero HWND embedding),
@@ -24,6 +24,14 @@ from core.config import (
     DRAG_MOUSE_POLL_MS,
     LOBBY_AREAS,
     PANIC_HOTKEY_LABEL,
+    PLAY_DIFFICULTIES,
+    PLAY_STAGES,
+    PLAY_STORIES,
+    RAID_DIFFICULTIES,
+    RAID_MODES,
+    CAVERN_DIFFICULTIES,
+    CAVERN_TYPES,
+    RIFT_DIFFICULTY_CLICKS,
     REPLAY_HOTKEY_LABEL,
     RIGHT_PANEL_WIDTH,
     ROBLOX_TARGET_HEIGHT,
@@ -33,14 +41,23 @@ from core.config import (
     ROUTE_GUIDES,
     ROUTE_HOTKEY_LABEL,
     SETTINGS_FILE,
+    TEMPLATES_DIR,
     TRANSPARENT_KEY,
     WINDOW_POLL_INTERVAL_MS,
     WINDOW_TITLE,
+    DEFAULT_MATCH_THRESHOLD,
 )
+from core.error_logger import log_error
 from core.hotkey_handler import GlobalHotkeyHandler
 from core.lobby_navigator import LobbyNavigator
 from core.macro_engine import MacroEngine
+from core.menu_macros import (
+    RIFT_SEVEN_ORB_OPTIONS,
+    RIFT_TOP_ORB_PRESETS,
+    build_menu_steps,
+)
 from core.reconnect import AutoReconnectManager, launch_roblox_silent
+from core.vision import detect_template_in_box, list_templates
 from core.webhook import COLOR_ERROR, COLOR_INFO, COLOR_WARNING, DiscordWebhookNotifier
 from core.window_manager import (
     WindowInfo,
@@ -129,7 +146,7 @@ class DebugWindow(ctk.CTkToplevel):
 
         self._guide_menu = ctk.CTkOptionMenu(
             guide_row,
-            values=list(ROUTE_GUIDES.keys()),
+            values=master._get_recorder_display_guides(),
             variable=master._guide_var,
             command=master._on_guide_changed,
             height=28,
@@ -137,7 +154,31 @@ class DebugWindow(ctk.CTkToplevel):
             button_color="#334155",
             button_hover_color="#475569",
         )
-        self._guide_menu.grid(row=0, column=0, sticky="ew")
+        self._guide_menu.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        ctk.CTkButton(
+            guide_row,
+            text="+ New",
+            width=58,
+            height=28,
+            corner_radius=6,
+            fg_color="#16a34a",
+            hover_color="#15803d",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=master._add_custom_guide,
+        ).grid(row=0, column=1, padx=(0, 4))
+
+        ctk.CTkButton(
+            guide_row,
+            text="Delete",
+            width=58,
+            height=28,
+            corner_radius=6,
+            fg_color="#991b1b",
+            hover_color="#7f1d1d",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=master._delete_selected_guide,
+        ).grid(row=0, column=2)
 
         self._route_badge = ctk.CTkLabel(
             rec_card,
@@ -176,6 +217,56 @@ class DebugWindow(ctk.CTkToplevel):
             command=master._replay_route,
         )
         self._replay_btn.grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+        # ── Image Detection Test (scans ONLY inside the Roblox cutout box) ──
+        det_card = ctk.CTkFrame(self, fg_color="#1c212e", corner_radius=8)
+        det_card.pack(fill="x", padx=12, pady=(0, 8))
+
+        ctk.CTkLabel(
+            det_card,
+            text="IMAGE DETECTION TEST (ROBLOX BOX ONLY)",
+            font=ctk.CTkFont(size=10, weight="bold"),
+            text_color="#64748b",
+            anchor="w",
+        ).pack(fill="x", padx=12, pady=(10, 6))
+
+        det_row = ctk.CTkFrame(det_card, fg_color="transparent")
+        det_row.pack(fill="x", padx=12, pady=(0, 6))
+        det_row.grid_columnconfigure(0, weight=1)
+
+        tpl_names = list_templates(TEMPLATES_DIR) or ["(no PNGs in templates/)"]
+        self._template_var = ctk.StringVar(value=tpl_names[0])
+        self._template_menu = ctk.CTkOptionMenu(
+            det_row,
+            values=tpl_names,
+            variable=self._template_var,
+            height=28,
+            fg_color="#262e40",
+            button_color="#334155",
+            button_hover_color="#475569",
+        )
+        self._template_menu.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+
+        ctk.CTkButton(
+            det_row,
+            text="Test Detect",
+            width=86,
+            height=28,
+            corner_radius=6,
+            fg_color="#2563eb",
+            hover_color="#1d4ed8",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=lambda: master._test_template_detection(self._template_var.get()),
+        ).grid(row=0, column=1)
+
+        self._detect_badge = ctk.CTkLabel(
+            det_card,
+            text="Detect: Idle (scans 1280x720 cutout box only)",
+            font=ctk.CTkFont(size=11),
+            text_color="#94a3b8",
+            anchor="w",
+        )
+        self._detect_badge.pack(fill="x", padx=12, pady=(0, 10))
 
         log_frame = ctk.CTkFrame(self, fg_color="#1c212e", corner_radius=8)
         log_frame.pack(fill="both", expand=True, padx=12, pady=(0, 12))
@@ -239,17 +330,24 @@ class DebugWindow(ctk.CTkToplevel):
                 hover_color="#475569",
             )
 
-    def update_guide_badge(self, count: int) -> None:
+    def update_guide_badge(self, count: int, done: int = 0, total: int = 0) -> None:
+        progress = f"  •  {done}/{total} recorded" if total > 0 else ""
         if count > 0:
             self._route_badge.configure(
-                text=f"Guide: Saved ({count} steps)",
+                text=f"Guide: Saved ({count} steps){progress}",
                 text_color="#4ade80",
             )
         else:
             self._route_badge.configure(
-                text="Guide: Not recorded yet",
+                text=f"Guide: Not recorded yet{progress}",
                 text_color="#94a3b8",
             )
+
+    def refresh_guide_list(self, values: list[str]) -> None:
+        self._guide_menu.configure(values=values)
+
+    def update_detect_badge(self, text: str, color: str = "#94a3b8") -> None:
+        self._detect_badge.configure(text=text, text_color=color)
 
     def hide(self) -> None:
         self.withdraw()
@@ -348,14 +446,21 @@ class MacroApp(ctk.CTk):
         self._engine = MacroEngine(
             on_status=self._schedule_status_update,
             on_log=self._log_async,
+            on_error=self._engine_on_error,
             on_tick_info=self._on_engine_tick_info,
             on_launch_roblox=self._engine_launch_roblox,
             on_align_roblox=self._engine_align_roblox,
+            get_cutout_origin=lambda: self._last_cutout_pos or (ROBLOX_TARGET_X, ROBLOX_TARGET_Y),
             on_check_lobby=self._engine_check_lobby,
             on_run_spawn_reset=self._engine_run_spawn_reset,
             on_run_destination=self._engine_run_destination,
         )
-        self._guide_var = ctk.StringVar(value=list(ROUTE_GUIDES.keys())[0])
+        initial_guides = self._get_recorder_guides()
+        self._guide_var = ctk.StringVar(
+            value=self._format_guide_label(initial_guides[0])
+            if initial_guides
+            else "(no custom guides)"
+        )
         self._hotkey = GlobalHotkeyHandler(
             on_panic=self._on_panic_hotkey,
             on_record_toggle=self._on_record_hotkey,
@@ -452,6 +557,8 @@ class MacroApp(ctk.CTk):
         ).pack(fill="x", padx=12, pady=(10, 6))
 
         saved_dest = self._settings.get("selected_destination", LOBBY_AREAS[0])
+        if saved_dest == "Rift":
+            saved_dest = "Artifact Rift"
         if saved_dest not in LOBBY_AREAS:
             saved_dest = LOBBY_AREAS[0]
 
@@ -466,7 +573,43 @@ class MacroApp(ctk.CTk):
             button_color="#334155",
             button_hover_color="#475569",
         )
-        self._dest_menu.pack(fill="x", padx=12, pady=(0, 12))
+        self._dest_menu.pack(fill="x", padx=12, pady=(0, 8))
+
+        # Mode option state vars (persisted in settings.json)
+        self._play_story_var = ctk.StringVar(
+            value=self._settings.get("play_story", PLAY_STORIES[0])
+        )
+        self._play_stage_var = ctk.StringVar(
+            value=self._settings.get("play_stage", PLAY_STAGES[0])
+        )
+        self._play_diff_var = ctk.StringVar(
+            value=self._settings.get("play_diff", PLAY_DIFFICULTIES[0])
+        )
+        self._raid_mode_var = ctk.StringVar(
+            value=self._settings.get("raid_mode", RAID_MODES[0])
+        )
+        self._raid_diff_var = ctk.StringVar(
+            value=self._settings.get("raid_diff", RAID_DIFFICULTIES[0])
+        )
+        self._cavern_type_var = ctk.StringVar(
+            value=self._settings.get("cavern_type", CAVERN_TYPES[0])
+        )
+        self._cavern_diff_var = ctk.StringVar(
+            value=self._settings.get("cavern_diff", CAVERN_DIFFICULTIES[0])
+        )
+        self._rift_diff_var = ctk.StringVar(
+            value=self._settings.get("rift_diff", list(RIFT_DIFFICULTY_CLICKS.keys())[0])
+        )
+        self._rift_top_orbs_var = ctk.StringVar(
+            value=self._settings.get("rift_top_orbs", "None")
+        )
+        self._rift_seven_orbs_var = ctk.StringVar(
+            value=self._settings.get("rift_seven_orbs", RIFT_SEVEN_ORB_OPTIONS[0])
+        )
+
+        self._mode_opts_frame = ctk.CTkFrame(lobby_card, fg_color="transparent")
+        self._mode_opts_frame.pack(fill="x", padx=12, pady=(0, 10))
+        self._rebuild_mode_options()
 
         # ── Auto-Reconnect ─────────────────────────────────────────────
         reconnect_card = ctk.CTkFrame(parent, fg_color="#1c212e", corner_radius=8)
@@ -683,6 +826,80 @@ class MacroApp(ctk.CTk):
         self._toggle_btn.pack(side="left")
 
     # ── Settings Persistence ──────────────────────────────────────────
+    def _get_menu_options(self) -> dict[str, str]:
+        return {
+            "play_story": self._play_story_var.get(),
+            "play_stage": self._play_stage_var.get(),
+            "play_diff": self._play_diff_var.get(),
+            "raid_mode": self._raid_mode_var.get(),
+            "raid_diff": self._raid_diff_var.get(),
+            "cavern_type": self._cavern_type_var.get(),
+            "cavern_diff": self._cavern_diff_var.get(),
+            "rift_diff": self._rift_diff_var.get(),
+            "rift_top_orbs": self._rift_top_orbs_var.get(),
+            "rift_seven_orbs": self._rift_seven_orbs_var.get(),
+        }
+
+    def _add_mode_dropdown(
+        self,
+        label: str,
+        variable: ctk.StringVar,
+        values: list[str],
+    ) -> None:
+        row = ctk.CTkFrame(self._mode_opts_frame, fg_color="transparent")
+        row.pack(fill="x", pady=(0, 4))
+        row.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(
+            row,
+            text=label,
+            width=74,
+            font=ctk.CTkFont(size=11),
+            text_color="#94a3b8",
+            anchor="w",
+        ).grid(row=0, column=0, padx=(0, 6), sticky="w")
+        ctk.CTkOptionMenu(
+            row,
+            values=values,
+            variable=variable,
+            command=lambda _v: self._persist_settings(),
+            height=26,
+            fg_color="#262e40",
+            button_color="#334155",
+            button_hover_color="#475569",
+            font=ctk.CTkFont(size=11),
+        ).grid(row=0, column=1, sticky="ew")
+
+    def _rebuild_mode_options(self) -> None:
+        for child in self._mode_opts_frame.winfo_children():
+            child.destroy()
+        dest = self._dest_var.get()
+        if dest == "Play":
+            self._add_mode_dropdown("Story", self._play_story_var, PLAY_STORIES)
+            self._add_mode_dropdown("Stage", self._play_stage_var, PLAY_STAGES)
+            self._add_mode_dropdown("Difficulty", self._play_diff_var, PLAY_DIFFICULTIES)
+        elif dest == "Raid":
+            self._add_mode_dropdown("Raid", self._raid_mode_var, RAID_MODES)
+            self._add_mode_dropdown("Difficulty", self._raid_diff_var, RAID_DIFFICULTIES)
+        elif dest == "Caverns":
+            self._add_mode_dropdown("Element", self._cavern_type_var, CAVERN_TYPES)
+            self._add_mode_dropdown("Difficulty", self._cavern_diff_var, CAVERN_DIFFICULTIES)
+        elif dest == "Artifact Rift":
+            self._add_mode_dropdown(
+                "Difficulty",
+                self._rift_diff_var,
+                list(RIFT_DIFFICULTY_CLICKS.keys()),
+            )
+            self._add_mode_dropdown(
+                "Top Orbs",
+                self._rift_top_orbs_var,
+                list(RIFT_TOP_ORB_PRESETS.keys()),
+            )
+            self._add_mode_dropdown(
+                "7-Orb Bar",
+                self._rift_seven_orbs_var,
+                RIFT_SEVEN_ORB_OPTIONS,
+            )
+
     def _persist_settings(self) -> None:
         self._settings.update(
             {
@@ -691,6 +908,7 @@ class MacroApp(ctk.CTk):
                 "private_server_url": self._server_url_entry.get().strip(),
                 "webhook_enabled": bool(self._webhook_var.get()),
                 "webhook_url": self._webhook_url_entry.get().strip(),
+                **self._get_menu_options(),
             }
         )
         _save_settings(self._settings)
@@ -801,10 +1019,43 @@ class MacroApp(ctk.CTk):
         self.after(0, _do)
         threading_event.wait(timeout=4.0)
 
+    def _engine_on_error(self, message: str) -> None:
+        log_error(message)
+        self._log_async(f"ERROR: {message}")
+        self._webhook.send("Macro Error", message, COLOR_ERROR)
+        if "stopping cleanly" in message.lower():
+            self.after(0, lambda: self._set_running_button_state(False))
+
     def _engine_check_lobby(self, _info: Optional[WindowInfo]) -> bool:
-        # Hook for OpenCV left-side lobby icon templates once captured in templates/lobby/.
-        # Returning True lets the settle delay run cleanly until templates are added.
-        return True
+        """Confirm lobby UI is visible inside the 1280x720 cutout box.
+
+        Returns False if lobby.png is missing, unreadable, or not detected yet so
+        MacroEngine's unified timeout + capped relaunch path handles all cases.
+        """
+        lobby_tpl = TEMPLATES_DIR / "lobby.png"
+        if not lobby_tpl.exists():
+            return False
+        origin = self._last_cutout_pos or (ROBLOX_TARGET_X, ROBLOX_TARGET_Y)
+        cx, cy = origin
+        try:
+            res = detect_template_in_box(
+                lobby_tpl,
+                box_x=cx,
+                box_y=cy,
+                box_w=ROBLOX_TARGET_WIDTH,
+                box_h=ROBLOX_TARGET_HEIGHT,
+                threshold=DEFAULT_MATCH_THRESHOLD,
+            )
+        except Exception as exc:
+            log_error(f"Startup lobby check error: {exc}")
+            self._log_async(f"Startup: lobby check error: {exc}")
+            return False
+        if res is not None and res.found:
+            self._log_async(
+                f"Startup: lobby detected ({res.confidence * 100:.1f}%)."
+            )
+            return True
+        return False
 
     def _run_route_and_wait(self, destination: str) -> bool:
         if self._navigator.get_route_step_count(destination) <= 0:
@@ -823,7 +1074,16 @@ class MacroApp(ctk.CTk):
         dest = self._dest_var.get()
         if dest == "Back to Spawn":
             return False
-        return self._run_route_and_wait(dest)
+        walked = self._run_route_and_wait(dest)
+        if not walked or not self._engine.is_running:
+            return walked
+        menu_steps = build_menu_steps(dest, self._get_menu_options())
+        if menu_steps:
+            self._log_async(f"Startup: running baked menu flow for '{dest}' ({len(menu_steps)} steps).")
+            if self._navigator.replay_steps(f"{dest} Menu", menu_steps):
+                while self._navigator.is_replaying and self._engine.is_running:
+                    time.sleep(0.1)
+        return True
 
     # ── Macro Engine & Hotkeys ────────────────────────────────────────
     def _toggle_macro(self) -> None:
@@ -870,32 +1130,146 @@ class MacroApp(ctk.CTk):
         self.after(0, self._replay_route)
 
     def _toggle_recording(self) -> None:
-        guide = self._guide_var.get()
+        guide = self._selected_guide_name()
         if self._navigator.is_recording:
             self._navigator.stop_recording()
             if self._debug_window is not None and self._debug_window.winfo_exists():
                 self._debug_window.set_recording_state(False)
-            self._refresh_route_badge()
+            self._refresh_guide_dropdown(select_name=guide)
         else:
+            if not guide or guide.startswith("("):
+                self._log("Click '+ New' first to create a custom guide to record.")
+                return
             if self._navigator.start_recording(guide):
                 if self._debug_window is not None and self._debug_window.winfo_exists():
                     self._debug_window.set_recording_state(True)
 
     def _replay_route(self) -> None:
-        guide = self._guide_var.get()
+        guide = self._selected_guide_name()
+        if not guide or guide.startswith("("):
+            self._log("No custom guide selected to replay.")
+            return
         self._navigator.replay(guide)
 
     def _on_destination_changed(self, _value: str) -> None:
+        self._rebuild_mode_options()
         self._persist_settings()
+
+    @staticmethod
+    def _strip_guide_prefix(text: str) -> str:
+        if text.startswith(("✓ ", "○ ")):
+            return text[2:]
+        return text
+
+    def _selected_guide_name(self) -> str:
+        return self._strip_guide_prefix(self._guide_var.get())
+
+    def _format_guide_label(self, name: str) -> str:
+        mark = "✓" if self._navigator.get_route_step_count(name) > 0 else "○"
+        return f"{mark} {name}"
+
+    def _get_recorder_guides(self) -> list[str]:
+        return self._navigator.list_recorder_guides()
+
+    def _get_recorder_display_guides(self) -> list[str]:
+        guides = self._get_recorder_guides()
+        if not guides:
+            return ["(no custom guides)"]
+        return [self._format_guide_label(g) for g in guides]
+
+    def _refresh_guide_dropdown(self, select_name: Optional[str] = None) -> None:
+        guides = self._get_recorder_guides()
+        if not guides:
+            self._guide_var.set("(no custom guides)")
+            if self._debug_window is not None and self._debug_window.winfo_exists():
+                self._debug_window.refresh_guide_list(["(no custom guides)"])
+            self._refresh_route_badge()
+            return
+        display_guides = [self._format_guide_label(g) for g in guides]
+        target = select_name if (select_name and select_name in guides) else self._selected_guide_name()
+        if target not in guides:
+            target = guides[0]
+        self._guide_var.set(self._format_guide_label(target))
+        if self._debug_window is not None and self._debug_window.winfo_exists():
+            self._debug_window.refresh_guide_list(display_guides)
+        self._refresh_route_badge()
+
+    def _add_custom_guide(self) -> None:
+        dialog = ctk.CTkInputDialog(
+            text="Enter a name for the new JSON guide:",
+            title="Add Custom Guide",
+        )
+        raw_name = dialog.get_input()
+        if raw_name is None:
+            return
+        ok, label, msg = self._navigator.add_custom_guide(raw_name)
+        if not ok:
+            self._log(msg)
+            return
+        self._refresh_guide_dropdown(select_name=label)
+        self._log(msg)
+
+    def _delete_selected_guide(self) -> None:
+        if self._navigator.is_recording or self._navigator.is_replaying:
+            self._log("Stop recording/replay before deleting a guide.")
+            return
+        guide = self._selected_guide_name()
+        ok, msg = self._navigator.delete_guide(guide)
+        self._log(msg)
+        if not ok:
+            return
+        self._refresh_guide_dropdown()
 
     def _on_guide_changed(self, _value: str) -> None:
         self._refresh_route_badge()
 
     def _refresh_route_badge(self) -> None:
-        guide = self._guide_var.get()
+        guide = self._selected_guide_name()
+        guides = self._get_recorder_guides()
+        done = sum(1 for g in guides if self._navigator.get_route_step_count(g) > 0)
         count = self._navigator.get_route_step_count(guide)
         if self._debug_window is not None and self._debug_window.winfo_exists():
-            self._debug_window.update_guide_badge(count)
+            self._debug_window.update_guide_badge(count, done=done, total=len(guides))
+
+    def _test_template_detection(self, template_name: str) -> None:
+        if not template_name or template_name.startswith("("):
+            msg = "Detect: No PNG template selected."
+            if self._debug_window is not None and self._debug_window.winfo_exists():
+                self._debug_window.update_detect_badge(msg, "#fbbf24")
+            self._log(msg)
+            return
+
+        tpl_path = TEMPLATES_DIR / template_name
+        cx, cy = self._get_cutout_origin()
+        try:
+            res = detect_template_in_box(
+                tpl_path,
+                box_x=cx,
+                box_y=cy,
+                box_w=ROBLOX_TARGET_WIDTH,
+                box_h=ROBLOX_TARGET_HEIGHT,
+                threshold=DEFAULT_MATCH_THRESHOLD,
+            )
+        except Exception as exc:
+            msg = f"Detect error ({template_name}): {exc}"
+            if self._debug_window is not None and self._debug_window.winfo_exists():
+                self._debug_window.update_detect_badge(msg, "#f87171")
+            self._log(msg)
+            return
+
+        if res is None:
+            msg = f"Detect: {template_name} larger than 1280x720 box."
+            color = "#fbbf24"
+        elif res.found:
+            msg = f"FOUND {template_name} ({res.confidence * 100:.1f}%) @ ({res.x}, {res.y}) in box"
+            color = "#4ade80"
+        else:
+            msg = f"NOT FOUND {template_name} (best {res.confidence * 100:.1f}%)"
+            color = "#f87171"
+
+        if self._debug_window is not None and self._debug_window.winfo_exists():
+            self._debug_window.update_detect_badge(msg, color)
+        self._log(f"{msg} [box=({cx},{cy},{ROBLOX_TARGET_WIDTH}x{ROBLOX_TARGET_HEIGHT})]")
 
     def _on_navigator_status_async(self, message: str) -> None:
         self.after(0, lambda: self._handle_navigator_status(message))

@@ -1,0 +1,49 @@
+{
+  "destination": "Caverns",
+  "canvas": [
+    1280,
+    720
+  ],
+  "steps": [
+    {
+      "delay": 0.162,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 3.573,
+      "action": "key_up",
+      "key": "w"
+    },
+    {
+      "delay": 0.196,
+      "action": "key_down",
+      "key": "a"
+    },
+    {
+      "delay": 2.707,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 2.328,
+      "action": "key_up",
+      "key": "a"
+    },
+    {
+      "delay": 4.261,
+      "action": "key_down",
+      "key": "a"
+    },
+    {
+      "delay": 2.333,
+      "action": "key_up",
+      "key": "a"
+    },
+    {
+      "delay": 0.004,
+      "action": "key_up",
+      "key": "w"
+    }
+  ]
+}

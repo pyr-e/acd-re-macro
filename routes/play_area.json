@@ -6,52 +6,24 @@
   ],
   "steps": [
     {
-      "delay": 1.511,
-      "action": "click",
-      "x": 1236,
-      "y": 676,
-      "button": "left"
-    },
-    {
-      "delay": 1.026,
-      "action": "click",
-      "x": 947,
-      "y": 280,
-      "button": "left"
-    },
-    {
-      "delay": 0.953,
-      "action": "click",
-      "x": 1052,
-      "y": 119,
-      "button": "left"
-    },
-    {
-      "delay": 1.441,
+      "delay": 0.358,
       "action": "key_down",
       "key": "w"
     },
     {
-      "delay": 14.461,
-      "action": "key_up",
-      "key": "w"
-    },
-    {
-      "delay": 1.116,
+      "delay": 7.351,
       "action": "key_down",
       "key": "a"
     },
     {
-      "delay": 0.513,
+      "delay": 2.241,
       "action": "key_up",
-      "key": "a"
+      "key": "w"
     },
     {
-      "delay": 4.161,
-      "action": "click",
-      "x": 788,
-      "y": 513,
-      "button": "left"
+      "delay": 0.0,
+      "action": "key_up",
+      "key": "a"
     }
   ]
 }
