@@ -225,5 +225,18 @@ __marimo__/
 # Local macro settings (contains private server link & Discord webhook URL)
 settings.json
 
+# Local user Unit Manager presets
+unit_presets.json
+
+# Local custom guides recorded in Debug Route Guide Recorder (keep shipped walk routes tracked)
+routes/*.json
+!routes/back_to_spawn.json
+!routes/play_area.json
+!routes/raid.json
+!routes/artifact_rift.json
+!routes/challenge_rift.json
+!routes/caverns.json
+!routes/christmas_event.json
+
 # Error logs
 logs/

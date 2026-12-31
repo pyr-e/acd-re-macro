@@ -1,4 +1,4 @@
-"""Baked Step 2 menu macro coordinates & step builders for ACD:RE Macro v0.3.
+"""Baked Step 2 menu macro coordinates & step builders for ACD:RE Macro v0.4.
 
 All coordinates are relative to the 1280x720 inner Roblox canvas and were
 extracted directly from the recorded menu guides in `routes/`.
@@ -7,6 +7,8 @@ extracted directly from the recorded menu guides in `routes/`.
 from __future__ import annotations
 
 from typing import Any
+
+from core.config import CHALLENGE_RIFT_ENTER_POS
 
 # ── Shared timing defaults (seconds) ─────────────────────────────────────
 MENU_CLICK_DELAY = 0.35
@@ -233,5 +235,8 @@ def build_menu_steps(area: str, options: dict[str, Any] | None = None) -> list[d
 
         steps.append(_click(RIFT_ENTER, delay=MENU_DROPDOWN_DELAY))
         return steps
+
+    if area == "Challenge Rift":
+        return [_click(CHALLENGE_RIFT_ENTER_POS, delay=MENU_DROPDOWN_DELAY)]
 
     return []

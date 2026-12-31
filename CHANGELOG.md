@@ -2,6 +2,36 @@
 
 All notable changes to **ACD:RE Macro** are documented here, newest version first.
 
+## v0.4 — 2026-12-31
+### Added
+- **Unit Manager (`core/unit_manager.py`, `gui/app.py`):** Dedicated popup window with editable step-by-step workflows saved per map in `unit_presets.json` (decoupled from difficulty/mode):
+  - **Slots `1–7`** max placement caps per map preset.
+  - **Global click-to-set keybinds** (saved in `settings.json`, blank by default): Upgrade Top Path, Upgrade Bottom Path, Auto-Upgrade Top Path, Auto-Upgrade Bottom Path, and Sell (`Place` uses left click).
+  - Step types: `Place` (with `Pick` click-to-capture inside the `1280x720` cutout), `Upgrade Top` / `Upgrade Bottom` (count or `Until MAX`), `Auto-Up Top` / `Auto-Up Bottom`, `Wait Until MAX`, `Wait`, and `Sell`.
+  - Follow-up steps reference placed units (`Unit #1`, `Unit #2`, ...) so coordinates never need to be picked twice.
+  - Automatically clicks **`(1261, 15)`** (baked from `top_right_pos.json`) after every unit action to close open unit GUIs and clear hover enlargement; parks move-only while actively polling `maxedout.png`, then clicks `(1261, 15)` once maxed.
+- **In-Game Loop & HSV End-Screen Detection (`core/vision.py`, `core/macro_engine.py`):**
+  - Detects and clicks `templates/ready.png` at match start.
+  - Continuously polls `templates/rewards.png` throughout every in-game step so premature match ends immediately abort the running Unit Manager step.
+  - On `rewards.png` match: clicks `(1261, 15)` to dismiss any open unit GUI, captures a fresh live BGR frame, anchors a centered `320×100px` crop band above `Rewards`, converts to HSV (`S > 120, V > 120`), and compares vivid red (`H 0–10` / `170–180`) = **Defeat** vs. vivid yellow/orange (`H 15–38`) = **Victory**.
+  - Auto-clicks **Replay** at baked **`(605, 559)`** (`pos_replay.json`) by default (`pos_back_to_lobby.json` `(819, 554)` also baked as constant).
+  - Added `templates/maxedout.png` polling helper for `Until MAX` and `Wait Until MAX`.
+- **Match Stats & Outcome Alerts (`gui/app.py`, `core/webhook.py`):** Added **Wins / Losses / Win Rate** tiles (with `Reset`) to the main sidebar (persisted in `settings.json`), plus distinct green **Victory** and red **Defeat** Discord webhook embeds.
+- **Debug Window Tools (`gui/app.py`):**
+  - **Refresh** button beside **Test Detect** to re-scan `templates/` without restarting.
+  - **Test HSV** button below **Test Detect** to test Victory vs. Defeat detection in isolation (shows outcome, pixel counts, and crop box).
+  - Live **`x, y` cursor readout** relative to the `1280x720` Roblox cutout inside telemetry.
+- **Challenge Rift (`core/config.py`, `core/menu_macros.py`):** Added **Challenge Rift** to `LOBBY_AREAS`, locked `routes/challenge_rift.json` in `PROTECTED_WALK_ROUTES`, and baked its single menu click **`(506, 443)`**.
+
+### Fixed
+- **`Test Reconnect` & Relaunch (`core/reconnect.py`, `gui/app.py`):** Force-closes any running `RobloxPlayerBeta.exe` (with a short `1.5s` exit wait) before firing `roblox://` via `os.startfile`, and runs `Test Reconnect` on a background thread so the GUI stays responsive whether Roblox is open or closed.
+
+### Changed
+- Bumped application version from `v0.3` → `v0.4` across `core/config.py`, `core/__init__.py`, `main.py`, `core/macro_engine.py`, `core/menu_macros.py`, `core/vision.py`, `gui/app.py`, and `README.md`.
+
+### Removed
+- Removed temporary baked click JSONs from `routes/`: `pos_replay.json`, `pos_back_to_lobby.json`, `top_right_pos.json`, and `challenge_rift_menu.json`.
+
 ## v0.3 — 2026-12-30
 ### Added
 - **Integrated Menu Navigation (`core/menu_macros.py`):** Dynamic mode dropdowns inside **Lobby Navigation** (persisted in `settings.json`) for:

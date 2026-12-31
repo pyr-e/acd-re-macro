@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import threading
 import time
 from typing import Callable, Optional
@@ -54,17 +55,44 @@ def build_roblox_launch_uri(url: str) -> Optional[str]:
     return None
 
 
-def launch_roblox_silent(url: str) -> tuple[bool, str]:
-    """Launch Roblox directly via `roblox://` without opening a web browser."""
+def kill_roblox_processes(wait_seconds: float = 1.5) -> bool:
+    """Force-close any running RobloxPlayerBeta.exe so roblox:// relaunches cleanly."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        res = subprocess.run(
+            ["taskkill", "/F", "/IM", "RobloxPlayerBeta.exe"],
+            capture_output=True,
+            text=True,
+            creationflags=flags,
+            timeout=5,
+        )
+        if res.returncode == 0:
+            time.sleep(wait_seconds)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def launch_roblox_silent(url: str, force_restart: bool = True) -> tuple[bool, str]:
+    """Launch Roblox directly via `roblox://` without opening a web browser.
+
+    When `force_restart` is True, closes any running Roblox instance first so
+    Windows does not silently ignore the new protocol URI.
+    """
     uri = build_roblox_launch_uri(url)
     if not uri:
         return (
             False,
             "Unrecognized Roblox private server link format (expected /games/<id>?privateServerLinkCode=... or /share?code=...).",
         )
+    closed_existing = False
+    if force_restart:
+        closed_existing = kill_roblox_processes(wait_seconds=1.5)
     try:
         os.startfile(uri)  # type: ignore[attr-defined]
-        return True, f"Launched silently via {uri.split('&')[0]}..."
+        note = " (closed running instance first)" if closed_existing else ""
+        return True, f"Launched silently via {uri.split('&')[0]}...{note}"
     except Exception as exc:
         return False, f"Failed to launch roblox:// URI: {exc}"
 

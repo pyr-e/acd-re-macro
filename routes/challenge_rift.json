@@ -1,0 +1,29 @@
+{
+  "destination": "challenge rift",
+  "canvas": [
+    1280,
+    720
+  ],
+  "steps": [
+    {
+      "delay": 0.204,
+      "action": "key_down",
+      "key": "d"
+    },
+    {
+      "delay": 6.327,
+      "action": "key_up",
+      "key": "d"
+    },
+    {
+      "delay": 0.425,
+      "action": "key_down",
+      "key": "w"
+    },
+    {
+      "delay": 0.937,
+      "action": "key_up",
+      "key": "w"
+    }
+  ]
+}

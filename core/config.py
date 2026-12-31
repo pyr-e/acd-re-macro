@@ -1,9 +1,9 @@
-"""Shared configuration constants for ACD:RE Macro v0.3."""
+"""Shared configuration constants for ACD:RE Macro v0.4."""
 
 from pathlib import Path
 
 APP_NAME = "ACD:RE Macro"
-APP_VERSION = "0.3"
+APP_VERSION = "0.4"
 WINDOW_TITLE = f"{APP_NAME} v{APP_VERSION}"
 
 # Base directories
@@ -11,6 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 ROUTES_DIR = BASE_DIR / "routes"
 TEMPLATES_DIR = BASE_DIR / "templates"
 SETTINGS_FILE = BASE_DIR / "settings.json"
+UNIT_PRESETS_FILE = BASE_DIR / "unit_presets.json"
 
 # Target Roblox inner client canvas dimensions and default screen offset (pixels)
 ROBLOX_TARGET_WIDTH = 1280
@@ -43,6 +44,7 @@ LOBBY_AREAS: list[str] = [
     "Play",
     "Raid",
     "Artifact Rift",
+    "Challenge Rift",
     "Caverns",
     "Christmas Event",
 ]
@@ -91,6 +93,7 @@ PROTECTED_WALK_ROUTES: dict[str, str] = {
     "Play": "play_area.json",
     "Raid": "raid.json",
     "Artifact Rift": "artifact_rift.json",
+    "Challenge Rift": "challenge_rift.json",
     "Caverns": "caverns.json",
     "Christmas Event": "christmas_event.json",
 }
@@ -104,6 +107,28 @@ LOBBY_DESTINATIONS: dict[str, str] = {**PROTECTED_WALK_ROUTES, **ROUTE_GUIDES}
 
 # Default OpenCV template matching threshold (used for lobby / disconnect checks)
 DEFAULT_MATCH_THRESHOLD = 0.85
+
+# Baked in-game / end-screen coordinates (1280x720 Roblox canvas)
+# Extracted from recorded JSONs: top_right_pos, pos_replay, pos_back_to_lobby, challenge_rift_menu
+TOP_RIGHT_POS: tuple[int, int] = (1261, 15)
+END_REPLAY_POS: tuple[int, int] = (605, 559)
+END_BACK_TO_LOBBY_POS: tuple[int, int] = (819, 554)
+CHALLENGE_RIFT_ENTER_POS: tuple[int, int] = (506, 443)
+
+# Unit Manager (7 unit slots; presets tied to map, decoupled from difficulty/mode)
+UNIT_SLOT_COUNT = 7
+UNIT_MAP_NAMES: list[str] = (
+    list(PLAY_STORIES)
+    + list(RAID_MODES)
+    + list(CAVERN_TYPES)
+    + ["Artifact Rift", "Challenge Rift", "Christmas Event"]
+)
+
+# In-game polling timings (seconds)
+READY_DETECT_TIMEOUT = 45.0
+REWARDS_POLL_INTERVAL = 0.75
+MAXED_POLL_INTERVAL = 0.6
+REPLAY_CLICK_SETTLE = 1.5
 
 # Startup flow settle delays (seconds) & lobby detection timeout / retries
 LOBBY_SETTLE_DELAY = 1.5

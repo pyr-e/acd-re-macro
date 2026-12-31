@@ -1,4 +1,4 @@
-"""Thread-safe macro worker loop and startup sequence for ACD:RE Macro v0.3."""
+"""Thread-safe macro worker loop and startup sequence for ACD:RE Macro v0.4."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from core.config import (
     LOBBY_DETECT_TIMEOUT,
     LOBBY_MAX_RELAUNCHES,
     LOBBY_SETTLE_DELAY,
+    REWARDS_POLL_INTERVAL,
     ROBLOX_TARGET_HEIGHT,
     ROBLOX_TARGET_WIDTH,
     SPAWN_RESET_SETTLE_DELAY,
@@ -33,6 +34,10 @@ class MacroEngine:
         on_check_lobby: Optional[Callable[[Optional[WindowInfo]], bool]] = None,
         on_run_spawn_reset: Optional[Callable[[], bool]] = None,
         on_run_destination: Optional[Callable[[], bool]] = None,
+        on_wait_ready: Optional[Callable[[threading.Event], bool]] = None,
+        on_check_rewards: Optional[Callable[[], bool]] = None,
+        on_run_unit_preset: Optional[Callable[[threading.Event, Callable[[], bool]], bool]] = None,
+        on_handle_match_end: Optional[Callable[[threading.Event], bool]] = None,
     ) -> None:
         self._on_status = on_status
         self._on_log = on_log
@@ -44,6 +49,10 @@ class MacroEngine:
         self._on_check_lobby = on_check_lobby
         self._on_run_spawn_reset = on_run_spawn_reset
         self._on_run_destination = on_run_destination
+        self._on_wait_ready = on_wait_ready
+        self._on_check_rewards = on_check_rewards
+        self._on_run_unit_preset = on_run_unit_preset
+        self._on_handle_match_end = on_handle_match_end
 
         self._stop_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -207,9 +216,64 @@ class MacroEngine:
     def _run_loop(self) -> None:
         if not self._run_startup_sequence():
             return
+
+        # In-game loop: wait for Ready -> run Unit Manager while polling rewards.png ->
+        # handle end screen (top-right clear + HSV outcome + Discord + Replay) -> repeat.
+        if self._on_check_rewards is None and self._on_wait_ready is None:
+            while not self._stop_event.is_set():
+                self._tick()
+                self._stop_event.wait(ENGINE_TICK_INTERVAL)
+            return
+
         while not self._stop_event.is_set():
-            self._tick()
-            self._stop_event.wait(ENGINE_TICK_INTERVAL)
+            if self._on_wait_ready is not None:
+                self._on_status("Waiting for Ready...")
+                self._on_wait_ready(self._stop_event)
+                if self._stop_event.is_set():
+                    return
+
+            rewards_seen = threading.Event()
+            watcher_stop = threading.Event()
+
+            def _watch_rewards() -> None:
+                while not self._stop_event.is_set() and not watcher_stop.is_set():
+                    if self._on_check_rewards is not None and self._on_check_rewards():
+                        rewards_seen.set()
+                        return
+                    watcher_stop.wait(REWARDS_POLL_INTERVAL)
+
+            watcher: Optional[threading.Thread] = None
+            if self._on_check_rewards is not None:
+                watcher = threading.Thread(target=_watch_rewards, daemon=True)
+                watcher.start()
+
+            try:
+                if self._on_run_unit_preset is not None:
+                    self._on_status("Running Unit Manager...")
+                    self._on_run_unit_preset(self._stop_event, rewards_seen.is_set)
+
+                # Keep watching for match-end rewards.png after unit steps finish
+                while not self._stop_event.is_set() and not rewards_seen.is_set():
+                    self._tick()
+                    self._on_status("In match (watching Rewards)...")
+                    if watcher is None:
+                        break
+                    self._stop_event.wait(ENGINE_TICK_INTERVAL)
+            finally:
+                watcher_stop.set()
+                if watcher is not None:
+                    watcher.join(timeout=1.5)
+
+            if self._stop_event.is_set():
+                return
+
+            if rewards_seen.is_set() and self._on_handle_match_end is not None:
+                self._on_status("Match ended — checking outcome...")
+                should_continue = bool(self._on_handle_match_end(self._stop_event))
+                if not should_continue:
+                    return
+            else:
+                self._stop_event.wait(ENGINE_TICK_INTERVAL)
 
     def _tick(self) -> None:
         info = find_roblox_window()
